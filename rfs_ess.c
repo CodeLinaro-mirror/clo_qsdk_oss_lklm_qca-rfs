@@ -302,10 +302,10 @@ static int rfs_ess_is_ess_phydev(struct net_device *dev)
 }
 
 /*
- * rfs_ess_get_vid
+ * rfs_ess_get_default_vid
  * Return: vlan id of the interface, or zero when failed
  */
-static uint16_t rfs_ess_get_vid(struct net_device *dev)
+static uint16_t rfs_ess_get_default_vid(struct net_device *dev)
 {
 	int vid;
 	const struct net_device_ops *netdev_ops;
@@ -336,6 +336,7 @@ static int rfs_ess_create_vif(struct net_device *dev)
 	uint16_t vid;
 	uint32_t is_l3if;
 	uint32_t  brindex;
+	struct net_device *vdev;
 
 	if (!dev->dev_addr) {
 		RFS_DEBUG("Invalid ifname %s\n", dev->name);
@@ -345,15 +346,27 @@ static int rfs_ess_create_vif(struct net_device *dev)
 	/*
 	 * make sure it is an ess device
 	 */
-	if (!rfs_ess_is_ess_phydev(dev)) {
+	if (is_vlan_dev(dev))
+	{
+		vdev = vlan_dev_real_dev(dev);
+		if (!rfs_ess_is_ess_phydev(vdev)) {
+			RFS_DEBUG("The phy device %s is not ess device\n", dev->name);
+			return 0;
+		}
+
+		vid = vlan_dev_vlan_id(dev);
+	}
+	else if (rfs_ess_is_ess_phydev(dev)) {
+		vid = rfs_ess_get_default_vid(dev);
+		if (vid == 0 ) {
+			return -1;
+		}
+	}
+	else {
 		RFS_DEBUG("The phy device %s is not ess device\n", dev->name);
 		return 0;
 	}
 
-	vid = rfs_ess_get_vid(dev);
-	if (vid == 0 ) {
-		return -1;
-	}
 
 	is_l3if = rfs_ess_is_l3_dev(dev);
 
@@ -624,15 +637,29 @@ static int rfs_ess_get_ifvid_routing(uint32_t *ifvid, uint8_t *ifmac, uint32_t *
 /*
  * rfs_ess_get_ifvid_bridging
  */
-static int rfs_ess_get_ifvid_bridging(uint32_t hvid, uint32_t *ifvid, uint32_t *ifnum)
+static int rfs_ess_get_ifvid_bridging(struct net_device *to, uint32_t *ifvid, uint32_t *ifnum)
 {
 	struct rfs_vif *vif;
 	struct rfs_ess *ess = &__ess;
 	int array_size = *ifnum;
+	struct net_device *brdev;
+	int brindex;
 
 	*ifnum = 0;
 	vif = ess->vifs;
 
+	if (!(to->priv_flags & IFF_BRIDGE_PORT)) {
+		RFS_DEBUG("device [%s] not a bridge port \n", to->name);
+		return -1;
+	}
+	rcu_read_lock();
+	brdev = netdev_master_upper_dev_get_rcu(to);
+	if (!brdev) {
+		RFS_DEBUG("device [%s] not found it bridge \n", to->name);
+		return -1;
+	}
+	brindex = brdev->ifindex;
+	rcu_read_unlock();
 	spin_lock_bh(&ess->vif_lock);
 	while (vif) {
 		if (!vif->brindex) {
@@ -643,7 +670,7 @@ static int rfs_ess_get_ifvid_bridging(uint32_t hvid, uint32_t *ifvid, uint32_t *
 		/*
 		 * The interface is actually where the host comes.
 		 */
-		if (hvid == vif->vid) {
+		if (brindex != vif->brindex) {
 			vif = vif->next;
 			continue;
 		}
@@ -681,7 +708,7 @@ int rfs_ess_update_mac_rule(struct rfs_rule_entry *re, uint16_t cpu)
 	 * Get VLAN ID of bridging interface
 	 */
 	nvif = MAX_VLAN_PORT;
-	rfs_ess_get_ifvid_bridging(re->hvid, ifvid, &nvif);
+	rfs_ess_get_ifvid_bridging(re->to, ifvid, &nvif);
 
 
 	/*
@@ -729,7 +756,6 @@ int rfs_ess_update_mac_rule(struct rfs_rule_entry *re, uint16_t cpu)
 
 	return 0;
 }
-
 
 /*
  * rfs_ess_update_ip_rule

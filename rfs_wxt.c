@@ -188,7 +188,7 @@ static int rfs_wxt_get_irq_proprietary(int ifindex)
  */
 static int rfs_wxt_get_irq_ath10k(int ifindex)
 {
-	struct net_device *ndev;
+	struct net_device *ndev, *odev;
 	struct platform_device *pdev;
 	struct pci_dev *pci_dev;
 	struct device *dev, *parent;
@@ -200,7 +200,10 @@ static int rfs_wxt_get_irq_ath10k(int ifindex)
 
 	if (is_vlan_dev(ndev)) {
 		RFS_DEBUG("Virtual device[%s] will be replaced\n", ndev->name);
-		ndev = vlan_dev_real_dev(ndev);
+		odev = ndev;
+		ndev = vlan_dev_real_dev(odev);
+		dev_put(odev);
+		dev_hold(ndev);
 		RFS_DEBUG("real dev[%s] instead of\n", ndev->name);
 	}
 	dev = &ndev->dev;
@@ -279,31 +282,37 @@ static int rfs_wxt_iwevent(int ifindex, unsigned char *buf, size_t len)
 {
 	struct iw_event iwe_buf, *iwe = &iwe_buf;
 	char *pos, *end;
+	struct net_device *dev;
 	int cpu;
 
 	pos = buf;
 	end = buf + len;
+	dev = dev_get_by_index(ifindex);
 	while (pos + IW_EV_LCP_LEN <= end) {
 		memcpy(&iwe_buf, pos, sizeof(struct iw_event));
-		if (iwe->len <= IW_EV_LCP_LEN)
+		if (iwe->len <= IW_EV_LCP_LEN) {
+			dev_put(dev);
 			return -1;
+		}
 
 		if (iwe->cmd == IWEVREGISTERED) {
 			RFS_DEBUG("STA %pM joining\n", (unsigned char*) iwe->u.addr.sa_data);
 			cpu = rfs_wxt_get_cpu(ifindex);
-			if (cpu < 0 )
+			if (cpu < 0 ) {
+				dev_put(dev);
 				return -1;
-			rfs_rule_create_mac_rule((unsigned char*) iwe->u.addr.sa_data, (uint16_t)cpu, 0, 0);
+			}
+			rfs_rule_create_mac_rule((unsigned char*)iwe->u.addr.sa_data, (uint16_t)cpu, dev, 0);
 		}
 		else if (iwe->cmd == IWEVEXPIRED) {
 			RFS_DEBUG("STA %pM leaving\n", (unsigned char*) iwe->u.addr.sa_data);
-			rfs_rule_destroy_mac_rule((unsigned char*) iwe->u.addr.sa_data, 0);
+			rfs_rule_destroy_mac_rule((unsigned char*)iwe->u.addr.sa_data, dev, 0);
 		}
 
 		pos += iwe->len;
 
 	}
-
+	dev_put(dev);
 	return 0;
 }
 
