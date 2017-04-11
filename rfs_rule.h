@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014 - 2016, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2014 - 2017, The Linux Foundation. All rights reserved.
  *
  * Permission to use, copy, modify, and/or distribute this software for
  * any purpose with or without fee is hereby granted, provided that the
@@ -22,6 +22,7 @@
 #define __RFS_RULE_H
 
 #define MAX_VLAN_PORT 6
+
 struct rfs_rule_entry {
         struct hlist_node hlist;
 	struct rcu_head rcu;
@@ -40,19 +41,20 @@ struct rfs_rule_entry {
 	uint32_t is_static;
 	uint16_t cpu;
 	/*
-	 * Host VID(the interface which host is connecting)
+	 * Host bridge(the interface which host is connecting)
 	 * Currently, it's only used for MAC rule.
 	 */
-	uint32_t hvid;
+	int brindex;
+	struct net_device *to;
 };
 
 #define RFS_RULE_TYPE_MAC_RULE 1
 #define RFS_RULE_TYPE_IP4_RULE 2
 #define RFS_RULE_TYPE_IP6_RULE 3
 
-int rfs_rule_create_mac_rule(uint8_t *addr, uint16_t cpu, uint32_t hvid, uint32_t is_static);
-int rfs_rule_destroy_mac_rule(uint8_t *addr,  uint32_t is_static);
-int rfs_rule_find_mac_rule(uint8_t *addr, uint32_t is_static);
+int rfs_rule_create_mac_rule(uint8_t *addr, uint16_t cpu, struct net_device *to, uint32_t is_static);
+int rfs_rule_destroy_mac_rule(uint8_t *addr,  struct net_device *to, uint32_t is_static);
+int rfs_rule_find_mac_rule(uint8_t *addr, struct net_device *to, uint32_t is_static);
 int rfs_rule_create_ip_rule(int family, uint8_t *ipaddr, uint8_t *maddr, uint16_t cpu, uint32_t is_static);
 int rfs_rule_destroy_ip_rule(int family, uint8_t *addr, uint32_t is_static);
 uint16_t rfs_rule_get_cpu_by_ipaddr(__be32 ipaddr);

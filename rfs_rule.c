@@ -192,12 +192,21 @@ static void __rfs_rule_update_iprule_by_mac(uint8_t *addr, uint16_t cpu)
 /*
  * rfs_rule_create_mac_rule
  */
-int rfs_rule_create_mac_rule(uint8_t *addr, uint16_t cpu, uint32_t hvid, uint32_t is_static)
+int rfs_rule_create_mac_rule(uint8_t *addr, uint16_t cpu, struct net_device *to, uint32_t is_static)
 {
 	struct hlist_head *head;
 	struct rfs_rule_entry *re;
 	struct rfs_rule *rr = &__rr;
 	uint32_t type = RFS_RULE_TYPE_MAC_RULE;
+	struct net_device *brdev;
+	int brindex = 0;
+
+	rcu_read_lock();
+	brdev = netdev_master_upper_dev_get_rcu(to);
+	if (brdev) {
+		brindex = brdev->ifindex;
+	}
+	rcu_read_unlock();
 
 	head = &rr->hash[rfs_rule_hash(type, addr)];
 
@@ -206,7 +215,7 @@ int rfs_rule_create_mac_rule(uint8_t *addr, uint16_t cpu, uint32_t hvid, uint32_
 		if (type != re->type)
 			continue;
 
-		if (memcmp(re->mac, addr, ETH_ALEN) == 0) {
+		if (memcmp(re->mac, addr, ETH_ALEN) == 0 && re->brindex == brindex) {
 			break;
 		}
 	}
@@ -234,19 +243,22 @@ int rfs_rule_create_mac_rule(uint8_t *addr, uint16_t cpu, uint32_t hvid, uint32_
 		memcpy(re->mac, addr, ETH_ALEN);
 		re->type = type;
 		re->cpu = RPS_NO_CPU;
-		re->hvid = hvid;
+		re->to = to;
+		re->brindex = brindex;
 		hlist_add_head_rcu(&re->hlist, head);
+		RFS_DEBUG("New MAC rule %pM, cpu %d to:%s\n", addr, cpu, to->name);
 	}
 
 
-	RFS_DEBUG("New MAC rule %pM, cpu %d\n", addr, cpu);
+	re->is_static = is_static;
+	re->to = to;
+	re->brindex = brindex;
 	if (re->cpu != cpu ) {
 		rfs_ess_update_mac_rule(re, cpu);
 	}
-
-	re->is_static = is_static;
 	re->cpu = cpu;
 
+	RFS_DEBUG("update Mac: %pM, cpu %d to:%s\n", addr, re->cpu, re->to->name);
 	__rfs_rule_update_iprule_by_mac(addr, cpu);
 	spin_unlock_bh(&rr->hash_lock);
 	return 0;
@@ -256,22 +268,30 @@ int rfs_rule_create_mac_rule(uint8_t *addr, uint16_t cpu, uint32_t hvid, uint32_
 /*
  * rfs_rule_destroy_mac_rule
  */
-int rfs_rule_destroy_mac_rule(uint8_t *addr, uint32_t is_static)
+int rfs_rule_destroy_mac_rule(uint8_t *addr, struct net_device *to, uint32_t is_static)
 {
 	struct hlist_head *head;
 	struct rfs_rule_entry *re;
 	struct rfs_rule *rr = &__rr;
 	uint16_t cpu;
 	uint32_t type = RFS_RULE_TYPE_MAC_RULE;
+	struct net_device *brdev;
+	int brindex = 0;
 
 	head = &rr->hash[rfs_rule_hash(type, addr)];
+	rcu_read_lock();
+	brdev = netdev_master_upper_dev_get_rcu(to);
+	if (brdev) {
+		brindex = brdev->ifindex;
+	}
+	rcu_read_unlock();
 
 	spin_lock_bh(&rr->hash_lock);
 	hlist_for_each_entry_rcu(re, head, hlist) {
 		if (type != re->type)
 			continue;
 
-		if (memcmp(re->mac, addr, ETH_ALEN) == 0) {
+		if (memcmp(re->mac, addr, ETH_ALEN) == 0 && re->brindex == brindex) {
 			break;
 		}
 	}
@@ -300,12 +320,21 @@ int rfs_rule_destroy_mac_rule(uint8_t *addr, uint32_t is_static)
 /*
  * rfs_rule_find_mac_rule
  */
-int rfs_rule_find_mac_rule(uint8_t *addr, uint32_t is_static)
+int rfs_rule_find_mac_rule(uint8_t *addr, struct net_device *to, uint32_t is_static)
 {
 	struct hlist_head *head;
 	struct rfs_rule_entry *re;
 	struct rfs_rule *rr = &__rr;
 	uint32_t type = RFS_RULE_TYPE_MAC_RULE;
+	struct net_device *brdev;
+	int brindex = 0;
+
+	rcu_read_lock();
+	brdev = netdev_master_upper_dev_get_rcu(to);
+	if (brdev) {
+		brindex = brdev->ifindex;
+	}
+	rcu_read_unlock();
 
 	head = &rr->hash[rfs_rule_hash(type, addr)];
 
@@ -314,7 +343,7 @@ int rfs_rule_find_mac_rule(uint8_t *addr, uint32_t is_static)
 		if (type != re->type)
 			continue;
 
-		if (memcmp(re->mac, addr, ETH_ALEN) == 0) {
+		if (memcmp(re->mac, addr, ETH_ALEN) == 0 && re->brindex == brindex) {
 			break;
 		}
 	}
@@ -553,7 +582,7 @@ static int rfs_rule_proc_show(struct seq_file *m, void *v)
 				seq_printf(m, " dynamic");
 
 			if (re->type == RFS_RULE_TYPE_MAC_RULE)
-				seq_printf(m, " hvid %d", re->hvid);
+				seq_printf(m, " to %s", re->to->name);
 
 			if (re->nvif) {
 				int i;
@@ -587,16 +616,17 @@ static ssize_t rfs_rule_proc_write(struct file *file, const char __user *buffer,
 	unsigned int addr[6];
 	int nvar;
 	int cpu;
-	int vid = 0;
+	char devname[IFNAMSIZ];
+	struct net_device *dev;
 
 	count = min(count, sizeof(buf) - 1);
 	if (copy_from_user(buf, buffer, count))
 		return -EFAULT;
 	buf[count] = '\0';
 
-	nvar = sscanf(buf, "%02x:%02x:%02x:%02x:%02x:%02x %d %d",
+	nvar = sscanf(buf, "%02x:%02x:%02x:%02x:%02x:%02x %d %s",
 			&addr[0], &addr[1], &addr[2], &addr[3],
-			&addr[4], &addr[5], &cpu, &vid);
+			&addr[4], &addr[5], &cpu, devname);
 
 	if (nvar >= 7) {
 		uint8_t mac[6];
@@ -606,10 +636,16 @@ static ssize_t rfs_rule_proc_write(struct file *file, const char __user *buffer,
 		mac[3] = addr[3];
 		mac[4] = addr[4];
 		mac[5] = addr[5];
+		dev =  dev_get_by_name(&init_net, devname);
+		if(!dev) {
+			RFS_DEBUG("Not found device %s\n", devname);
+			return 0;
+		}
 		if ((uint16_t)cpu != RPS_NO_CPU)
-			rfs_rule_create_mac_rule(mac, (uint16_t)cpu, vid, 1);
+			rfs_rule_create_mac_rule(mac, (uint16_t)cpu, dev, 1);
 		else
-			rfs_rule_destroy_mac_rule(mac, 1);
+			rfs_rule_destroy_mac_rule(mac, dev, 1);
+		dev_put(dev);
 		return count;
 	}
 
