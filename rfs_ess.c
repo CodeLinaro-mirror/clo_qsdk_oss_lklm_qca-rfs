@@ -533,9 +533,9 @@ int rfs_ess_add_brif(uint32_t ifindex)
 	}
 
 	old_brindex = vif->brindex;
-	if (vif->brindex != ifindex) {
+	if (vif->brindex != brindex) {
 		RFS_DEBUG("Add bridge if %s\n", vif->ifname);
-		vif->brindex = ifindex;
+		vif->brindex = brindex;
 	}
 	spin_unlock_bh(&ess->vif_lock);
 
@@ -734,6 +734,7 @@ int rfs_ess_update_mac_rule(struct rfs_rule_entry *re, uint16_t cpu)
 
 	re->nvif = nvif;
 	if (nvif == 0) {
+		RFS_DEBUG("vlan is not found address: %pM\n", re->mac);
 		return 0;
 	}
 	memcpy(re->ifvid, ifvid, sizeof(uint32_t) * nvif);
