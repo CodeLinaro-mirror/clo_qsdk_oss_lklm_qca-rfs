@@ -129,6 +129,8 @@ static int rfs_wxt_get_cpu_by_irq(int irq)
 	int cpu;
 
 	desc = irq_to_desc(irq);
+	if (desc == NULL)
+		return -1;
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(4, 3, 0))
 	mask = desc->irq_data.affinity;
 #else
