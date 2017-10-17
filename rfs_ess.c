@@ -705,6 +705,21 @@ int rfs_ess_update_mac_rule(struct rfs_rule_entry *re, uint16_t cpu)
 
 
 	/*
+	 * Clear the old entries when CPU is RPS_NO_CPU
+	 */
+	if (cpu == RPS_NO_CPU) {
+		for (i = 0; i < re->nvif; i++) {
+			if (rfs_ess_mac_rule_set(re->ifvid[i], re->mac, RPS_NO_CPU) < 0) {
+				RFS_INFO("Failed to set ssdk rule: vid %d addr %pM cpu %d\n",
+					re->ifvid[i], re->mac, re->cpu);
+				}
+		}
+		memset(re->ifvid, 0, sizeof(uint32_t)* MAX_VLAN_PORT);
+		re->nvif = 0;
+		return 0;
+	}
+
+	/*
 	 * Get VLAN ID of bridging interface
 	 */
 	nvif = MAX_VLAN_PORT;
@@ -738,10 +753,6 @@ int rfs_ess_update_mac_rule(struct rfs_rule_entry *re, uint16_t cpu)
 		return 0;
 	}
 	memcpy(re->ifvid, ifvid, sizeof(uint32_t) * nvif);
-
-	if (cpu == RPS_NO_CPU) {
-		return 0;
-	}
 
 	/*
 	 * Set MAC rule
