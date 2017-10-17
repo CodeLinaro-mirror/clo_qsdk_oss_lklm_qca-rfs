@@ -581,7 +581,7 @@ static int rfs_rule_proc_show(struct seq_file *m, void *v)
 			else
 				seq_printf(m, " dynamic");
 
-			if (re->type == RFS_RULE_TYPE_MAC_RULE)
+			if (re->type == RFS_RULE_TYPE_MAC_RULE && re->cpu != RPS_NO_CPU)
 				seq_printf(m, " to %s", re->to->name);
 
 			if (re->nvif) {
