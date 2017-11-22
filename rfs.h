@@ -33,8 +33,7 @@ extern struct proc_dir_entry *rfs_proc_entry;
 #define __DBG_FUN(xyz, fmt, ...) \
 	do { \
 		if (DBG_LVL_##xyz <= rfs_dbg_level) { \
-			printk("%s[%u]:"#xyz":", __FUNCTION__, __LINE__); \
-			printk(fmt, ##__VA_ARGS__); \
+			printk("%s[%u]:"#xyz":"fmt, __FUNCTION__, __LINE__, ##__VA_ARGS__);\
 		} \
 	} while(0)
 
