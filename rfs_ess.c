@@ -534,7 +534,8 @@ int rfs_ess_add_brif(uint32_t ifindex)
 
 	old_brindex = vif->brindex;
 	if (vif->brindex != brindex) {
-		RFS_DEBUG("Add bridge if %s\n", vif->ifname);
+		RFS_DEBUG("Change vif[%s] brindex from %d to %d\n",
+			vif->ifname, vif->brindex, brindex);
 		vif->brindex = brindex;
 	}
 	spin_unlock_bh(&ess->vif_lock);

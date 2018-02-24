@@ -368,6 +368,8 @@ static int rfs_wxt_handler(unsigned char *buf, int len)
 			}
 
 			ifi = NLMSG_DATA(nlh);
+			RFS_TRACE("Received NETLINK message type[%d] family[%d]\n",
+				nlh->nlmsg_type, ifi->ifi_family);
 			if (ifi->ifi_family == AF_BRIDGE) {
 				if (nlh->nlmsg_type == RTM_NEWLINK)
 					rfs_ess_add_brif(ifi->ifi_index);
@@ -411,14 +413,15 @@ static int rfs_wxt_rx(struct socket *sock, struct sockaddr_nl *addr, unsigned ch
 	msg.msg_namelen = sizeof(struct sockaddr_nl);
 	msg.msg_control = NULL;
 	msg.msg_controllen = 0;
+	oldfs = get_fs();
+	set_fs(KERNEL_DS);
+
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(3, 19, 0))
 	msg.msg_iov   = &iov;
 	msg.msg_iovlen = 1;
 #else
-	iov_iter_init(&msg.msg_iter, READ, &iov, 1, 1);
+	iov_iter_init(&msg.msg_iter, READ, &iov, 1, len);
 #endif
-	oldfs = get_fs();
-	set_fs(KERNEL_DS);
 	size = sock_recvmsg(sock, &msg, len, msg.msg_flags);
 	set_fs(oldfs);
 
