@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014 - 2017, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2014 - 2018, The Linux Foundation. All rights reserved.
  *
  * Permission to use, copy, modify, and/or distribute this software for
  * any purpose with or without fee is hereby granted, provided that the
@@ -508,9 +508,10 @@ void rfs_rule_reset_all(void)
 			if (re->cpu == RPS_NO_CPU)
 				continue;
 			if (re->type == RFS_RULE_TYPE_MAC_RULE)
-				rfs_ess_update_mac_rule(re, re->cpu);
+				rfs_ess_update_mac_rule(re, RPS_NO_CPU);
 			else
-				rfs_ess_update_ip_rule(re, re->cpu);
+				rfs_ess_update_ip_rule(re, RPS_NO_CPU);
+			re->cpu = RPS_NO_CPU;
 
 		}
 	}
