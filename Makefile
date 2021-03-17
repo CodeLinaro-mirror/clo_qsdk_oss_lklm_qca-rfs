@@ -2,7 +2,7 @@
 # Makefile for QCA Receiving Flow Steering.
 #
 
-ccflags-y += -Werror
+ccflags-y += -Werror -Wall
 
 obj-m += qrfs.o
 
